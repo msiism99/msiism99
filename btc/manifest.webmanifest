@@ -1,0 +1,17 @@
+{
+  "name": "BTC 사이클 C",
+  "short_name": "사이클 C",
+  "description": "반감기 달력과 전원합의 규칙으로 BTC 매수 기준가를 보여 줍니다.",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1f0ec",
+  "theme_color": "#191918",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
