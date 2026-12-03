@@ -4,7 +4,7 @@
 깃허브 Actions가 주기적으로 실행해 news.json 하나를 만든다. 앱(news.js)은 이 파일만 읽는다.
 표준 라이브러리만 쓴다. 주문·계정 기능은 없다.
 
-  헤드라인 : 영어 매체 RSS → 키워드로 추림 → 한국어로 번역 (MyMemory 무료 번역, 열쇠 없음)
+  헤드라인 : 영어 매체 RSS → 키워드로 추림 (제목은 영어 원문 그대로 둔다)
   일정     : 연준 회의(연준), PCE·GDP 발표일(BEA), 이번 주 미국 주요 지표(Forex Factory)
   수급     : 미국 현물 ETF 일별 순유입(Farside Investors), 공포·탐욕 지수(alternative.me)
 
@@ -17,8 +17,6 @@ import html
 import json
 import re
 import sys
-import time
-import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -41,10 +39,8 @@ BEA_CAL = 'https://apps.bea.gov/API/signup/release_dates.json'
 FF_WEEK = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json'
 ETF_URL = 'https://farside.co.uk/btc/'
 FNG_URL = 'https://api.alternative.me/fng/?limit=8'
-MYMEMORY = 'https://api.mymemory.translated.net/get?'
 
 WINDOW_H, WINDOW_MAX_H, MIN_ITEMS, MAX_ITEMS = 48, 96, 8, 30
-MAX_TRANSLATE = 20          # 한 번 실행에서 새로 번역할 제목 수 (무료 한도: 하루 5,000자)
 
 
 def fetch(url, timeout=25):
@@ -152,6 +148,9 @@ def read_feed(name, url):
     return out
 
 
+NEWS_KEYS = ('id', 'src', 't', 'en', 'url', 'cat')
+
+
 def collect_news(now, prev, errors):
     found = {}
     for name, url in FEEDS:
@@ -163,12 +162,9 @@ def collect_news(now, prev, errors):
                     found[it['id']] = it
         except Exception as e:                      # 한 매체가 막혀도 나머지는 계속
             errors['feed:' + name] = str(e)[:120]
-    for it in prev.get('news', []):                 # 이전 결과: 번역을 이어 쓰고, 피드에서 빠진 기사도 유지
-        cur = found.get(it.get('id'))
-        if cur is None:
-            found[it['id']] = it
-        elif it.get('ko'):
-            cur['ko'], cur['tr'] = it['ko'], it.get('tr', '')
+    for it in prev.get('news', []):                 # 이전 결과: 피드에서 빠진 기사도 기간 안이면 유지
+        if all(k in it for k in NEWS_KEYS) and it['id'] not in found:
+            found[it['id']] = {k: it[k] for k in NEWS_KEYS}
 
     def within(hours):
         lo = iso(now - timedelta(hours=hours))
@@ -186,37 +182,6 @@ def collect_news(now, prev, errors):
         kept.append(it)
     kept.sort(key=lambda x: x['t'], reverse=True)
     return kept[:MAX_ITEMS]
-
-
-# ── 번역 ───────────────────────────────────────────────────────
-def mymemory(text):
-    j = json.loads(fetch(MYMEMORY + urllib.parse.urlencode({'q': text, 'langpair': 'en|ko'})))
-    out = clean((j.get('responseData') or {}).get('translatedText'))
-    if j.get('responseStatus') != 200 or j.get('quotaFinished') or 'MYMEMORY WARNING' in out.upper():
-        raise RuntimeError('한도 초과 또는 거절: ' + str(j.get('responseStatus')))
-    if not re.search(r'[가-힣]', out):
-        raise ValueError('한국어 결과가 아님')
-    return re.sub(r'스팟(?= ?(?:비트코인|이더리움|ETF))', '현물', out)
-
-
-def translate(items, limit):
-    """번역이 없는 제목을 최신 순으로 limit개까지 번역한다. 실패하면 영어 제목을 그대로 둔다."""
-    stat = {'engine': 'mymemory', 'ok': 0, 'fail': 0, 'left': 0, 'err': ''}
-    todo = [x for x in items if not x.get('ko')]
-    for it in todo[:limit]:
-        try:
-            it['ko'], it['tr'] = mymemory(it['en']), 'mymemory'
-            stat['ok'] += 1
-        except ValueError as e:                     # 이 제목만 실패
-            stat['fail'] += 1
-            stat['err'] = str(e)[:120]
-        except Exception as e:                      # 한도·연결 문제: 더 부르지 않는다
-            stat['fail'] += 1
-            stat['err'] = str(e)[:120]
-            break
-        time.sleep(0.4)
-    stat['left'] = sum(1 for x in items if not x.get('ko'))
-    return stat
 
 
 # ── 수급 ───────────────────────────────────────────────────────
@@ -372,9 +337,8 @@ def collect_calendar(now, prev, errors):
 # ── 실행 ───────────────────────────────────────────────────────
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--prev', help='이전 news.json (번역을 이어 쓰고, 실패한 부분을 채운다)')
+    ap.add_argument('--prev', help='이전 news.json (실패한 부분을 채우는 데 쓴다)')
     ap.add_argument('--out', required=True)
-    ap.add_argument('--max-translate', type=int, default=MAX_TRANSLATE)
     a = ap.parse_args()
 
     prev = {}
@@ -387,9 +351,8 @@ def main():
     now, errors = datetime.now(UTC), {}
 
     news = collect_news(now, prev, errors)
-    tr = translate(news, a.max_translate)
     cal = collect_calendar(now, prev, errors)
-    out = {'v': 1, 'at': iso(now), 'news': news, 'tr': tr, 'cal': cal}
+    out = {'v': 1, 'at': iso(now), 'news': news, 'cal': cal}
     for key, fn in (('etf', read_etf), ('fng', read_fng)):
         try:
             out[key] = dict(fn(), at=iso(now))
@@ -401,8 +364,8 @@ def main():
 
     with open(a.out, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, separators=(',', ':'))
-    print(f"헤드라인 {len(news)}건 (번역 {tr['ok']}건, 남음 {tr['left']}건), 일정 {len(cal)}건, "
-          f"ETF {'있음' if 'etf' in out else '없음'}, 공포탐욕 {'있음' if 'fng' in out else '없음'}, 오류 {len(errors)}건")
+    print(f"헤드라인 {len(news)}건, 일정 {len(cal)}건, ETF {'있음' if 'etf' in out else '없음'}, "
+          f"공포탐욕 {'있음' if 'fng' in out else '없음'}, 오류 {len(errors)}건")
     for k, v in errors.items():
         print('  오류', k, v)
     return 0

@@ -1,5 +1,5 @@
 /* 뉴스 탭: BTC 가격에 영향을 줄 만한 소식을 세 묶음으로 보여 준다.
-   ① 수급과 심리  ② 예정된 일정  ③ 걸러낸 헤드라인 (영어 원문 제목을 한국어로 번역한 것)
+   ① 수급과 심리  ② 예정된 일정  ③ 걸러낸 헤드라인 (영어 원문 제목 그대로)
 
    자료는 깃허브 Actions가 모아 둔 news.json 하나에서 읽는다 (collector/collect.py가 만든다).
    펀딩비만 바이낸스에서 직접 받는다. 받은 자료는 이 기기에 저장해 두어 연결이 없어도 마지막 내용을 보여 준다.
@@ -7,8 +7,11 @@
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
-const SOURCES = ['https://raw.githubusercontent.com/msiism99/msiism99/news-data/news.json',
-                 'news.json'];                    // 둘째는 PC 미리보기용 파일 (올린 앱에는 없다)
+if (!$('tabNews')) return;                          // 화면 파일이 예전 것이면 아무것도 하지 않는다
+const SOURCES = [                                   // 같은 파일을 두 길로 받는다. 첫 주소가 안 되는 통신망이면 둘째로 넘어간다
+  { url: 'https://raw.githubusercontent.com/msiism99/msiism99/news-data/news.json' },
+  { url: 'https://api.github.com/repos/msiism99/msiism99/contents/news.json?ref=news-data', headers: { Accept: 'application/vnd.github.raw+json' } },
+];
 const FUNDING = 'https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT';
 const NKEY = 'cyclec-news-v1', OKEY = 'cyclec-newsopt-v1';
 const FRESH_MS = 5 * 60000, STALE_H = 6;
@@ -19,8 +22,8 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let store = load(NKEY, { data: null, got: 0, funding: null });   // data: news.json 내용, got: 받은 시각
-let opt = load(OKEY, { cat: 'all', orig: false });
-let busy = false, failed = false;
+let opt = load(OKEY, { cat: 'all' });
+let busy = false, failed = false, why = '';                      // why: 받지 못한 이유 (주소별)
 
 /* ── 표시 형식 ─────────────────────────────────── */
 const DAY = 86400000, KST = 9 * 3600000;
@@ -105,17 +108,13 @@ function renderNews(d) {
   if (opt.cat !== 'all' && !count[opt.cat]) opt.cat = 'all';
   $('nCats').innerHTML = '<button class="pill" data-cat="all" aria-pressed="' + (opt.cat === 'all') + '">전체 ' + all.length + '</button>' +
     Object.keys(CAT).filter(c => count[c]).map(c => '<button class="pill" data-cat="' + c + '" aria-pressed="' + (opt.cat === c) + '">' + CAT[c] + ' ' + count[c] + '</button>').join('');
-  $('nOrig').setAttribute('aria-pressed', opt.orig ? 'true' : 'false');
   const list = all.filter(n => opt.cat === 'all' || n.cat === opt.cat);
-  if (!list.length) { $('nList').innerHTML = '<div class="empty">' + (d ? '지금은 걸러진 소식이 없습니다.' : '받은 소식이 없습니다.') + '</div>'; $('nTr').hidden = true; return; }
+  if (!list.length) { $('nList').innerHTML = '<div class="empty">' + (d ? '지금은 걸러진 소식이 없습니다.' : '받은 소식이 없습니다.') + '</div>'; return; }
   $('nList').innerHTML = list.map(n => {
     const url = /^https?:\/\//.test(n.url) ? n.url : '#';
-    return '<a class="news" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer"><b>' + esc(n.ko || n.en) + '</b>' +
-      (opt.orig && n.ko ? '<div class="en">' + esc(n.en) + '</div>' : '') +
-      '<div class="meta"><span class="ct">' + esc(CAT[n.cat] || n.cat) + '</span><span>' + esc(n.src) + ' · ' + ago(Date.parse(n.t)) + '</span>' + (n.ko ? '' : '<span>번역 대기</span>') + '</div></a>';
+    return '<a class="news" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer"><b lang="en">' + esc(n.en) + '</b>' +
+      '<div class="meta"><span class="ct">' + esc(CAT[n.cat] || n.cat) + '</span><span>' + esc(n.src) + ' · ' + ago(Date.parse(n.t)) + '</span></div></a>';
   }).join('');
-  const left = all.filter(n => !n.ko).length;
-  $('nTr').hidden = !left; $('nTr').textContent = '번역 대기 ' + left + '건. 무료 번역 한도 때문에 다음 수집 때 이어서 번역합니다.';
 }
 
 function render() {
@@ -125,26 +124,45 @@ function render() {
   if (!d) notes.push(failed ? '뉴스 자료를 받지 못했습니다. 연결을 확인한 뒤 새로 고침을 눌러 주세요.' : '');
   else if (Date.now() - at > STALE_H * 3600000) notes.push('자료 수집이 ' + ago(at).replace(' 전', '') + '째 멈춰 있습니다. 아래 내용은 그때 기준입니다.');
   else if (failed) notes.push('새 자료를 받지 못해 저장된 내용을 보여 줍니다.');
+  if (failed && why) notes.push('(' + why + ')');
   const text = notes.filter(Boolean).join(' ');
   $('nNotice').hidden = !text; $('nNotice').textContent = text;
   renderEtf(d && d.etf); renderTiles(d); renderCal(d && d.cal); renderNews(d);
 }
 
 /* ── 받아오기 ──────────────────────────────────── */
-async function getJson(url) {
+async function getJson(url, headers) {
   const c = new AbortController(), timer = setTimeout(() => c.abort(), 12000);
-  try { const r = await fetch(url, { cache: 'no-store', signal: c.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
-  finally { clearTimeout(timer); }
+  try {
+    const r = await fetch(url, { cache: 'no-store', signal: c.signal, headers: headers || {} });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+function reason(e) {                                // 화면에 적을 짧은 실패 이유
+  if (e && e.name === 'AbortError') return '응답 없음';
+  const m = String(e && e.message || '');
+  return m.indexOf('HTTP ') === 0 ? m : e instanceof SyntaxError ? '내용 오류' : '연결 실패';
 }
 async function refresh() {
   if (busy) return;
   busy = true; $('nRefresh').disabled = true; render();
-  let ok = false;
-  for (const url of SOURCES) {
-    try { const d = await getJson(url); if (d && d.v === 1 && d.at) { store.data = d; store.got = Date.now(); ok = true; break; } } catch (e) { /* 다음 주소로 */ }
+  // 펀딩비는 따로 받는다. 늦거나 실패해도 뉴스 표시를 붙잡지 않는다.
+  getJson(FUNDING).then(f => {
+    const r = Number(f.lastFundingRate);
+    if (isFinite(r)) { store.funding = { r: r, at: Date.now() }; save(NKEY, store); renderTiles(store.data); }
+  }).catch(() => { /* 이전 값 유지 */ });
+  let ok = false; const errs = [];
+  for (const s of SOURCES) {
+    const host = new URL(s.url).hostname;
+    try {
+      const d = await getJson(s.url, s.headers);
+      if (d && d.v === 1 && d.at) { store.data = d; store.got = Date.now(); ok = true; break; }
+      errs.push(host + ' 내용 오류');
+    } catch (e) { errs.push(host + ' ' + reason(e)); }
   }
-  try { const f = await getJson(FUNDING), r = Number(f.lastFundingRate); if (isFinite(r)) store.funding = { r: r, at: Date.now() }; } catch (e) { /* 이전 값 유지 */ }
-  failed = !ok; if (!ok) store.got = Date.now() - FRESH_MS + 30000;   // 실패하면 30초 뒤에 다시 받을 수 있게
+  failed = !ok; why = errs.join(', ');
+  if (!ok) store.got = Date.now() - FRESH_MS + 30000;                  // 실패하면 30초 뒤에 다시 받을 수 있게
   save(NKEY, store); busy = false; $('nRefresh').disabled = false; render();
 }
 const stale = () => Date.now() - store.got > FRESH_MS;
@@ -152,7 +170,6 @@ const stale = () => Date.now() - store.got > FRESH_MS;
 /* ── 이벤트 ────────────────────────────────────── */
 $('nRefresh').addEventListener('click', refresh);
 $('nCats').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; opt.cat = b.dataset.cat; save(OKEY, opt); renderNews(store.data); });
-$('nOrig').addEventListener('click', () => { opt.orig = !opt.orig; save(OKEY, opt); renderNews(store.data); });
 document.addEventListener('tabshow', e => { if (e.detail === 'news') { render(); if (stale()) refresh(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('tabNews').hidden && stale()) refresh(); });
 })();

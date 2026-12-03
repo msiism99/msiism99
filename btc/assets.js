@@ -286,7 +286,7 @@ $('aRefresh').addEventListener('click', refreshPrices);
 const TABS = { signal: 'tabSignal', assets: 'tabAssets', news: 'tabNews' };
 function showTab(name) {
   if (!TABS[name]) name = 'signal';
-  for (const k in TABS) $(TABS[k]).hidden = k !== name;
+  for (const k in TABS) { const el = $(TABS[k]); if (el) el.hidden = k !== name; }
   for (const b of document.querySelectorAll('.tabbar button')) b.setAttribute('aria-pressed', b.dataset.tab === name ? 'true' : 'false');
   save(TKEY, name); window.scrollTo(0, 0);
   if (name === 'assets') { render(); if (Date.now() - prices.at > 30000) refreshPrices(); }
