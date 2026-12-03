@@ -1,7 +1,7 @@
 /* 오프라인에서도 화면이 열리도록 앱 파일을 저장해 둔다. 파일을 고치면 CACHE 이름의 숫자를 올린다.
    바이낸스 API 요청은 건드리지 않는다 (가격 데이터는 app.js가 따로 저장한다). */
-const CACHE = 'cycle-c-v1';
-const SHELL = ['./', 'index.html', 'model.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'cycle-c-v2';
+const SHELL = ['./', 'index.html', 'model.js', 'app.js', 'assets.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
