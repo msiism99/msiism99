@@ -91,6 +91,9 @@ canvas{width:100%;height:100%;display:block;touch-action:pan-y;cursor:crosshair}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin-top:10px;font-size:14px}
 .ex{font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;margin-right:6px;background:var(--bull);color:var(--ink2)}
 .ex.binance{background:var(--wait-bg);color:var(--wait-ink)}
+.ex.coinm{background:var(--ok-bg);color:var(--ok-ink)}
+.side{font-size:12px;font-weight:600}
+.sub .ex{margin-right:8px}
 .chg{font-size:12px}
 .empty{font-size:13px;color:var(--muted);padding:14px 0 4px}
 .tabbar{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
@@ -166,23 +169,27 @@ canvas{width:100%;height:100%;display:block;touch-action:pan-y;cursor:crosshair}
   <div class="msg" id="aNotice" hidden></div>
 
   <div class="card">
-    <div class="sub">총 평가액</div>
+    <div class="row"><span class="sub">총 평가액</span>
+      <div class="seg" id="aBase"><button class="pill" data-base="USD" aria-pressed="true">달러</button><button class="pill" data-base="KRW">원</button></div></div>
     <div class="hero num" id="aTotal">-</div>
     <div class="tiles">
       <div class="tile"><span class="cap">총 매수금액</span><b class="num" id="aCost">-</b></div>
       <div class="tile"><span class="cap">평가손익</span><b class="num" id="aPnl" style="font-size:15px;line-height:1.8">-</b></div>
     </div>
+    <div id="aBreak" style="margin-top:10px"></div>
     <div class="cap" style="margin-top:8px" id="aRate"></div>
   </div>
 
   <div class="card">
     <div class="row"><h2>종목 추가</h2>
-      <div class="seg" id="aEx"><button class="pill" data-ex="upbit" aria-pressed="true">업비트</button><button class="pill" data-ex="binance">바이낸스</button></div></div>
+      <div class="seg" id="aEx"><button class="pill" data-ex="upbit" aria-pressed="true">업비트</button><button class="pill" data-ex="binance">바이낸스</button><button class="pill" data-ex="coinm">COIN-M</button></div></div>
     <input class="field" id="aSearch" type="search" placeholder="BTC, 비트코인" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="티커나 이름으로 종목 찾기">
     <div id="aSuggest"></div>
     <div id="aForm" hidden>
       <div class="sub" style="margin-top:12px" id="aPicked"></div>
-      <label class="lab">보유 수량<input class="field num" id="aQty" inputmode="decimal" placeholder="0.5" autocomplete="off"></label>
+      <div class="row" id="aSideRow" style="margin-top:12px" hidden><span class="sub">방향</span>
+        <div class="seg" id="aSide"><button class="pill" data-side="1" aria-pressed="true">롱</button><button class="pill" data-side="-1">숏</button></div></div>
+      <label class="lab"><span id="aQtyLabel">보유 수량</span><input class="field num" id="aQty" inputmode="decimal" placeholder="0.5" autocomplete="off"></label>
       <label class="lab"><span id="aCostLabel">매수금액 (원)</span><input class="field num" id="aCostIn" inputmode="decimal" placeholder="35,000,000" autocomplete="off"></label>
       <div class="err" id="aErr" hidden></div>
       <div class="row end" style="margin-top:12px"><button class="pill" id="aCancel">취소</button><button class="pill solid" id="aSave">저장</button></div>
@@ -193,7 +200,7 @@ canvas{width:100%;height:100%;display:block;touch-action:pan-y;cursor:crosshair}
     <div class="row"><h2>보유 종목</h2><span class="cap" id="aCount"></span></div>
     <div id="aList"></div>
   </div>
-  <div class="cap" style="text-align:center">업비트 원화 마켓 · 바이낸스 USDT 마켓 시세 · 입력한 내용은 이 기기에만 저장됩니다</div>
+  <div class="cap" style="text-align:center">업비트 원화 마켓 · 바이낸스 USDT 마켓 · 바이낸스 COIN-M 선물 시세 · 입력한 내용은 이 기기에만 저장됩니다</div>
 </section>
 </div>
 <nav class="tabbar" aria-label="탭">
