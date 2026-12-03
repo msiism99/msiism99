@@ -100,6 +100,20 @@ canvas{width:100%;height:100%;display:block;touch-action:pan-y;cursor:crosshair}
 .tabbar button{font:inherit;flex:1;max-width:220px;height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:transparent;border:0;color:var(--muted);font-size:11px;cursor:pointer}
 .tabbar button[aria-pressed="true"]{color:var(--ink);font-weight:600}
 .tabbar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.bars{display:block;width:100%;height:56px;margin-top:12px}
+.tile .cap{display:block}
+.ev{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:14px}
+#nCal .ev:first-child{border-top:0}
+.dd{font-size:12px;font-weight:600;text-align:center;padding:3px 0;border-radius:8px;background:var(--tile);color:var(--ink2);align-self:start}
+.dd.soon{background:var(--wait-bg);color:var(--wait-ink)}
+.what{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:2px}
+.what .cap{white-space:nowrap}
+.news{display:block;padding:12px 0;border-top:1px solid var(--line);color:inherit;text-decoration:none}
+#nList .news:first-child{border-top:0}
+.news b{display:block;font-weight:600;font-size:14.5px;line-height:1.45}
+.news .en{font-size:12px;color:var(--muted);margin-top:3px}
+.news .meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:5px}
+.ct{font-size:11px;font-weight:600;padding:1px 7px;border-radius:6px;background:var(--tile);color:var(--ink2)}
 </style>
 </head>
 <body>
@@ -202,13 +216,48 @@ canvas{width:100%;height:100%;display:block;touch-action:pan-y;cursor:crosshair}
   </div>
   <div class="cap" style="text-align:center">업비트 원화 마켓 · 바이낸스 USDT 마켓 · 바이낸스 COIN-M 선물 시세 · 입력한 내용은 이 기기에만 저장됩니다</div>
 </section>
+
+<section id="tabNews" hidden>
+  <div class="row" style="padding:4px 4px 12px">
+    <div><h1>뉴스</h1><div class="cap" id="nAsof">자료를 받는 중</div></div>
+    <button class="pill" id="nRefresh">새로 고침</button>
+  </div>
+  <div class="msg" id="nNotice" hidden></div>
+
+  <div class="card">
+    <div class="row"><h2>미국 현물 ETF 순유입</h2><span class="cap" id="nEtfDay"></span></div>
+    <div class="hero small num" id="nEtf">-</div>
+    <div class="sub" id="nEtfNote"></div>
+    <div id="nEtfBars"></div>
+    <div class="tiles">
+      <div class="tile"><span class="cap">공포·탐욕 지수</span><b class="num" id="nFng">-</b><span class="cap" id="nFngNote"></span></div>
+      <div class="tile"><span class="cap">선물 펀딩비</span><b class="num" id="nFund">-</b><span class="cap" id="nFundNote"></span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row"><h2>예정된 일정</h2><span class="cap">한국 시간</span></div>
+    <div id="nCal"></div>
+    <div class="cap" style="margin-top:6px">CPI·고용 같은 지표는 발표가 있는 주에 나타납니다.</div>
+  </div>
+
+  <div class="card">
+    <div class="row"><h2>헤드라인</h2><div class="seg"><button class="pill" id="nOrig" aria-pressed="false">원문 제목</button></div></div>
+    <div class="seg" id="nCats" style="margin-top:10px"></div>
+    <div id="nList" style="margin-top:4px"></div>
+    <div class="cap" id="nTr" style="margin-top:6px" hidden></div>
+  </div>
+  <div class="cap" style="text-align:center">제목은 기계 번역이며 누르면 원문 기사가 열립니다 · 자료: 각 매체 RSS, Farside Investors, alternative.me, Forex Factory, 연준, BEA, 바이낸스</div>
+</section>
 </div>
 <nav class="tabbar" aria-label="탭">
   <button data-tab="signal" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-5 4 3 8-9"/><path d="M15 6h5v5"/></svg>신호</button>
   <button data-tab="assets" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M16 14.5h2"/></svg>자산</button>
+  <button data-tab="news" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M8 9.5h8M8 12.5h8M8 15.5h5"/></svg>뉴스</button>
 </nav>
 <script src="model.js"></script>
 <script src="app.js"></script>
+<script src="news.js"></script>
 <script src="assets.js"></script>
 </body>
 </html>

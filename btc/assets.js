@@ -16,11 +16,12 @@ const EX_NAME = { upbit: '업비트', binance: '바이낸스', coinm: 'COIN-M' }
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 저장소를 못 쓰면 이번 실행에서만 유지 */ } };
 
-let items = load(KEY, []);       // 현물: {ex, market, name, ticker, qty, cost}  COIN-M: {ex:'coinm', market, name, ticker, side, qty(계약 수), entry, size}
+let items = load(KEY, []);       // 현물: {uid, ex, market, name, ticker, qty, cost}  COIN-M: {uid, ex:'coinm', market, name, ticker, side, qty(계약 수), entry, size}
+                                 // 현물은 종목마다 하나, COIN-M은 같은 계약에 포지션을 여러 개 둘 수 있다 (uid로 구분)
 let prices = load(PKEY, { at: 0, usdt: null, map: {} });     // map['upbit:KRW-BTC'] = {p: 현재가, chg: 전일 대비}
 let markets = load(MKEY, null);                              // 검색용 종목 목록 (하루에 한 번 갱신)
 let base = load(BKEY, 'USD') === 'KRW' ? 'KRW' : 'USD';      // 합계를 보여 줄 통화
-let ex = 'upbit', picked = null, side = 1, confirmDelete = null, busy = false;
+let ex = 'upbit', picked = null, editing = null, side = 1, confirmDelete = null, busy = false;   // editing: 수정 중인 종목 (없으면 새로 추가)
 
 /* ── 표시 형식 ─────────────────────────────────── */
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -34,7 +35,9 @@ const qtyFmt = v => v.toLocaleString('en-US', { maximumFractionDigits: 8 });
 const coinFmt = (v, t) => (v > 0 ? '+' : '') + v.toLocaleString('en-US', { maximumFractionDigits: Math.abs(v) >= 100 ? 2 : 6 }) + ' ' + t;
 const tone = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
 const parseNum = s => { const t = String(s).replace(/[,\s₩$원]/g, ''); if (t === '') return null; const v = Number(t); return isFinite(v) ? v : NaN; };
-const idOf = it => it.ex + ':' + it.market;
+const idOf = it => it.ex + ':' + it.market;                  // 시세를 찾는 열쇠. 같은 계약의 포지션 여러 개가 함께 쓴다
+const newUid = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+if (items.some(i => !i.uid)) { for (const i of items) if (!i.uid) i.uid = newUid(); save(KEY, items); }   // 예전에 저장한 종목에 고유 번호를 붙인다
 const baseUnit = () => base === 'USD' ? '$' : '₩';
 const toBase = usd => usd == null ? null : base === 'USD' ? usd : (prices.usdt ? usd * prices.usdt : null);
 
@@ -127,8 +130,12 @@ async function refreshPrices() {
 function render() {
   const rate = prices.usdt, bu = baseUnit();
   const rows = items.map(evaluate).sort((a, b) => (b.valueUSD == null ? -Infinity : b.valueUSD) - (a.valueUSD == null ? -Infinity : a.valueUSD));
-  let total = 0, known = 0, cost = 0, pnl = 0, pnlBase = 0; const byEx = {};
+  let total = 0, known = 0, cost = 0, pnl = 0, pnlBase = 0; const byEx = {}, byCoin = {};
   for (const r of rows) {
+    if (r.it.ex === 'coinm') {                                   // 같은 코인의 선물 포지션을 묶어 합계를 낸다
+      const s = byCoin[r.it.ticker] || (byCoin[r.it.ticker] = { n: 0, coin: 0, usd: 0, missing: false });
+      s.n++; if (r.pnlCoin != null) { s.coin += r.pnlCoin; s.usd += r.pnlUSD; } else s.missing = true;
+    }
     if (r.valueUSD != null) { total += r.valueUSD; known++; byEx[r.it.ex] = (byEx[r.it.ex] || 0) + r.valueUSD; }
     if (r.costUSD != null) cost += r.costUSD;
     if (r.pnlUSD != null) { pnl += r.pnlUSD; if (r.costUSD) pnlBase += r.costUSD; }      // 선물 손익은 원금 없이 손익에만 더한다
@@ -142,6 +149,11 @@ function render() {
   for (const b of $('aBase').children) b.setAttribute('aria-pressed', b.dataset.base === base ? 'true' : 'false');
   $('aBreak').innerHTML = Object.keys(byEx).length > 1 ? ['upbit', 'binance', 'coinm'].filter(k => byEx[k] != null).map(k =>
     '<div class="ref two"><span class="sub"><span class="ex ' + k + '">' + EX_NAME[k] + '</span>' + (k === 'coinm' ? '선물 손익' : total > 0 ? (byEx[k] / total * 100).toFixed(1) + '%' : '') + '</span><span class="num">' + show(byEx[k]) + '</span></div>').join('') : '';
+  $('aBreak').innerHTML += Object.keys(byCoin).filter(t => byCoin[t].n > 1).map(t => {            // 포지션이 둘 이상인 코인만
+    const s = byCoin[t], usd = toBase(s.usd);
+    return '<div class="ref two"><span class="sub"><span class="ex coinm">COIN-M</span>' + esc(t) + ' 포지션 ' + s.n + '개 합계</span><div class="num right ' + tone(s.coin) + '">' +
+      (s.missing ? '-' : coinFmt(s.coin, esc(t)) + (usd != null ? '<div class="cap num ' + tone(s.coin) + '">' + signed(usd, bu) + '</div>' : '')) + '</div></div>';
+  }).join('');
   $('aRate').textContent = rate ? '1 USDT = 1달러로 계산 · 원화는 1 USDT = ' + money(rate, '₩') + ' (업비트)로 환산' : '';
   const t = new Date(prices.at);
   $('aAsof').textContent = !items.length ? '저장된 종목 없음' : prices.at ? (t.getMonth() + 1) + '월 ' + t.getDate() + '일 ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') + ' 시세' : '시세를 받는 중';
@@ -150,7 +162,7 @@ function render() {
   const cell = (label, main, subs, cls, right) => '<div' + (right ? ' class="right"' : '') + '><span class="cap">' + label + '</span><div class="num ' + (cls || '') + '">' + main + '</div>' +
     (subs || []).filter(Boolean).map(s => '<div class="cap num ' + (cls || '') + '">' + s + '</div>').join('') + '</div>';
   $('aList').innerHTML = rows.map(r => {
-    const it = r.it, u = UNIT[it.ex], id = idOf(it), weight = total > 0 && r.valueUSD != null && it.ex !== 'coinm' ? '비중 ' + (r.valueUSD / total * 100).toFixed(1) + '%' : null;
+    const it = r.it, u = UNIT[it.ex], id = it.uid, weight = total > 0 && r.valueUSD != null && it.ex !== 'coinm' ? '비중 ' + (r.valueUSD / total * 100).toFixed(1) + '%' : null;
     const native = (v, unit) => v != null && unit !== bu ? money(v, unit) : null;       // 합계 통화와 다를 때만 원래 통화를 덧붙인다
     let head, grid;
     if (it.ex === 'coinm') {
@@ -211,8 +223,11 @@ function syncSide() { for (const b of $('aSide').children) b.setAttribute('aria-
 function openForm(p, existing) {
   picked = p; ex = p.ex; syncEx();
   $('aSuggest').innerHTML = ''; $('aSearch').value = '';
-  const cur = existing || items.find(i => idOf(i) === idOf(p)), cm = p.ex === 'coinm';
-  $('aPicked').textContent = EX_NAME[p.ex] + ' · ' + p.name + ' (' + p.market + ')' + (cm ? ' · 1계약 = ' + p.size + '달러' : '') + (cur ? ' · 저장된 값을 수정합니다' : '');
+  const cm = p.ex === 'coinm', same = items.filter(i => idOf(i) === idOf(p));
+  const cur = existing || (cm ? null : same[0]);               // 현물은 저장된 종목을 고치고, COIN-M은 고를 때마다 새 포지션을 만든다
+  editing = cur || null;
+  $('aPicked').textContent = EX_NAME[p.ex] + ' · ' + p.name + ' (' + p.market + ')' + (cm ? ' · 1계약 = ' + p.size + '달러' : '') +
+    (cur ? ' · 저장된 값을 수정합니다' : same.length ? ' · 새 포지션으로 추가합니다 (같은 계약 ' + same.length + '개 저장됨)' : '');
   $('aSideRow').hidden = !cm;
   $('aQtyLabel').textContent = cm ? '계약 수' : '보유 수량'; $('aQty').placeholder = cm ? '600' : '0.5';
   $('aCostLabel').textContent = cm ? '평균 진입가 (달러)' : p.ex === 'upbit' ? '매수금액 (원)' : '매수금액 (USDT)';
@@ -222,7 +237,7 @@ function openForm(p, existing) {
   $('aCostIn').value = cur ? (cm ? String(cur.entry) : cur.cost != null ? String(cur.cost) : '') : '';
   $('aErr').hidden = true; $('aForm').hidden = false; $('aQty').focus();
 }
-function closeForm() { picked = null; $('aForm').hidden = true; $('aErr').hidden = true; }
+function closeForm() { picked = null; editing = null; $('aForm').hidden = true; $('aErr').hidden = true; }
 function fail(msg) { $('aErr').textContent = msg; $('aErr').hidden = false; }
 function saveForm() {
   if (!picked) return;
@@ -240,8 +255,8 @@ function saveForm() {
     if (second != null && (isNaN(second) || second < 0)) return fail('매수금액은 숫자로 입력해 주세요. 비워 두면 손익을 계산하지 않습니다.');
     next = { ex: picked.ex, market: picked.market, name: picked.name, ticker: picked.ticker, qty: qty, cost: second };
   }
-  const at = items.findIndex(i => idOf(i) === idOf(next));
-  if (at >= 0) items[at] = next; else items.push(next);
+  const at = editing ? items.indexOf(editing) : -1;
+  if (at >= 0) { next.uid = editing.uid; items[at] = next; } else { next.uid = newUid(); items.push(next); }
   save(KEY, items); closeForm(); render(); refreshPrices();
 }
 function syncEx() {
@@ -260,7 +275,7 @@ $('aCancel').addEventListener('click', closeForm);
 for (const id of ['aQty', 'aCostIn']) $(id).addEventListener('input', () => { $('aErr').hidden = true; });
 $('aList').addEventListener('click', e => {
   const act = e.target.dataset && e.target.dataset.act, box = e.target.closest('.hold'); if (!act || !box) return;
-  const it = items.find(i => idOf(i) === box.dataset.id); if (!it) return;
+  const it = items.find(i => i.uid === box.dataset.id); if (!it) return;
   if (act === 'edit') { confirmDelete = null; openForm({ ex: it.ex, market: it.market, name: it.name, ticker: it.ticker, size: it.size }, it); $('aForm').scrollIntoView({ block: 'center' }); render(); }
   else if (confirmDelete === box.dataset.id) { items = items.filter(i => i !== it); confirmDelete = null; save(KEY, items); render(); }
   else { confirmDelete = box.dataset.id; render(); }
@@ -268,14 +283,17 @@ $('aList').addEventListener('click', e => {
 $('aRefresh').addEventListener('click', refreshPrices);
 
 /* ── 탭 전환 ───────────────────────────────────── */
+const TABS = { signal: 'tabSignal', assets: 'tabAssets', news: 'tabNews' };
 function showTab(name) {
-  $('tabSignal').hidden = name !== 'signal'; $('tabAssets').hidden = name !== 'assets';
+  if (!TABS[name]) name = 'signal';
+  for (const k in TABS) $(TABS[k]).hidden = k !== name;
   for (const b of document.querySelectorAll('.tabbar button')) b.setAttribute('aria-pressed', b.dataset.tab === name ? 'true' : 'false');
   save(TKEY, name); window.scrollTo(0, 0);
   if (name === 'assets') { render(); if (Date.now() - prices.at > 30000) refreshPrices(); }
+  document.dispatchEvent(new CustomEvent('tabshow', { detail: name }));   // 뉴스 탭(news.js)이 듣는다
 }
 document.querySelector('.tabbar').addEventListener('click', e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('tabAssets').hidden && Date.now() - prices.at > 30000) refreshPrices(); });
 syncEx();
-showTab(load(TKEY, 'signal') === 'assets' ? 'assets' : 'signal');
+showTab(load(TKEY, 'signal'));
 })();
